@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mobile Golf Simulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #20252b;
+      color: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 8px 12px;
+      background: #11151a;
+      font-size: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header span {
+      font-weight: 600;
+    }
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    #topRow {
+      display: flex;
+      flex: 1;
+      min-height: 40vh;
+    }
+    #simContainer {
+      flex: 2;
+      background: #4aa0ff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+    }
+    #simCanvas {
+      background: #4aa0ff;
+      width: 100%;
+      max-width: 900px;
+      height: 100%;
+    }
+    #cameraContainer {
+      flex: 1;
+      background: #11151a;
+      display: flex;
+      flex-direction: column;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+    #cameraContainer h3 {
+      margin: 4px 0;
+      font-size: 14px;
+    }
+    #cameraPreview {
+      width: 100%;
+      border-radius: 6px;
+      background: #000;
+    }
+    #cameraControls {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 12px;
+    }
+    #cameraControls button {
+      flex: 1;
+      padding: 6px;
+      border-radius: 4px;
+      border: none;
+      background: #2f7df6;
+      color: #fff;
+      font-size: 12px;
+    }
+    #cameraStatus {
+      margin-top: 4px;
+      font-size: 11px;
+      color: #cfd8dc;
+    }
+    #bottomRow {
+      padding: 8px;
+      background: #181d23;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #shotPanel {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    #shotPanel label {
+      font-size: 12px;
+    }
+    #shotPanel input[type="range"] {
+      width: 120px;
+    }
+    #shotPanel input[type="checkbox"] {
+      transform: scale(1.1);
+    }
+    #shotPanel button {
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: none;
+      background: #2f7df6;
+      color: #fff;
+      font-size: 13px;
+    }
+    #infoRow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: #cfd8dc;
+    }
+    #message {
+      flex: 2;
+    }
+    #scoreInfo {
+      flex: 3;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #263238;
+    }
+    @media (max-width: 768px) {
+      #topRow {
+        flex-direction: column;
+      }
+      #cameraContainer {
+        order: -1;
+        min-height: 160px;
+      }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <span>Golf Simulator</span>
+  <span id="headerHole">Hole 1 • Par 4 • 380 yds</span>
+</header>
+
+<div id="main">
+  <div id="topRow">
+    <div id="simContainer">
+      <canvas id="simCanvas"></canvas>
+    </div>
+    <div id="cameraContainer">
+      <h3>Phone Camera</h3>
+      <video id="cameraPreview" autoplay playsinline muted></video>
+      <div id="cameraControls">
+        <button id="btnStartCam">Start Camera</button>
+        <button id="btnRecordSwing">Record Swing</button>
+      </div>
+      <div id="cameraStatus">Camera idle.</div>
+    </div>
+  </div>
+
+  <div id="bottomRow">
+    <div id="shotPanel">
+      <label>
+        Club speed (m/s):
+        <input type="range" id="clubSpeed" min="10" max="80" value="45" />
+        <span id="clubSpeedVal">45</span>
+      </label>
+      <label>
+        Launch angle (°):
+        <input type="range" id="launchAngle" min="5" max="35" value="15" />
+        <span id="launchAngleVal">15</span>
+      </label>
+      <label>
+        Swing speed (m/s):
+        <input type="range" id="swingSpeed" min="1" max="10" value="5" />
+        <span id="swingSpeedVal">5</span>
+      </label>
+      <label>
+        <input type="checkbox" id="useCamera" />
+        Use camera estimate
+      </label>
+      <button id="btnHitShot">Hit Shot</button>
+      <button id="btnNextHole">Next Hole</button>
+    </div>
+
+    <div id="infoRow">
+      <div id="message">Ready. Start camera and record a swing, or just hit a shot.</div>
+      <div id="scoreInfo">
+        <span class="badge" id="holeScore">Hole strokes: 0</span>
+        <span class="badge" id="totalScore">Total strokes: 0</span>
+        <span class="badge" id="lastShotInfo">Last shot: –</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ==========================
+  // Canvas & layout
+  // ==========================
+  const canvas = document.getElementById("simCanvas");
+  const ctx = canvas.getContext("2d");
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+  }
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    game.resetBallToTee();
+    updateUI();
+  });
+  resizeCanvas();
+
+  // ==========================
+  // Course / physics
+  // ==========================
+  const GRAVITY = 9.81;
+  const PIXELS_PER_METER = 2.0;
+
+  class Hole {
+    constructor(index, par, yards, style) {
+      this.index = index;
+      this.par = par;
+      this.yards = yards;
+      this.style = style;
+
+      this.tee = { x: 0, y: 0 };
+      this.pin = { x: 0, y: 0 };
+      this.fairwayPath = [];
+      this.fairwayWidth = 90;
+      this.green = { x: 0, y: 0, w: 0, h: 0 };
+      this.greenRect = { x: 0, y: 0, w: 0, h: 0 };
+      this.bunkersPolys = [];
+      this.bunkersRects = [];
+      this.fairwayRect = { x: 0, y: 0, w: 0, h: 0 };
+    }
+  }
+
+  function createCourse() {
+    return [
+      new Hole(1, 4, 380, "straight_par4"),
+      new Hole(2, 3, 165, "short_par3"),
+      new Hole(3, 5, 520, "dogleg_right_par5"),
+      new Hole(4, 4, 410, "dogleg_left_par4"),
+      new Hole(5, 4, 360, "straight_par4"),
+      new Hole(6, 3, 190, "long_par3"),
+      new Hole(7, 5, 540, "dogleg_left_par5"),
+      new Hole(8, 4, 430, "dogleg_right_par4"),
+      new Hole(9, 4, 400, "straight_par4")
+    ];
+  }
+
+  const holes = createCourse();
+
+  function layoutHoleGeometry(hole) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const groundY = h - 40;
+
+    hole.tee.x = 80;
+    hole.tee.y = groundY - 10;
+
+    hole.pin.x = w - 120;
+    hole.pin.y = groundY - 220;
+
+    const style = hole.style;
+    const midY = groundY - 160;
+
+    if (style === "straight_par4" || style === "long_par3") {
+      hole.fairwayPath = [
+        { x: hole.tee.x, y: hole.tee.y - 20 },
+        { x: w * 0.35, y: midY },
+        { x: w * 0.65, y: midY - 20 },
+        { x: hole.pin.x, y: hole.pin.y + 40 }
+      ];
+      hole.fairwayWidth = 90;
+    } else if (style === "short_par3") {
+      hole.fairwayPath = [
+        { x: hole.tee.x, y: hole.tee.y - 40 },
+        { x: w * 0.45, y: groundY - 220 },
+        { x: hole.pin.x, y: hole.pin.y + 20 }
+      ];
+      hole.fairwayWidth = 70;
+    } else if (style === "dogleg_right_par5" || style === "dogleg_right_par4") {
+      hole.fairwayPath = [
+        { x: hole.tee.x, y: hole.tee.y - 20 },
+        { x: w * 0.35, y: groundY - 120 },
+        { x: w * 0.55, y: groundY - 220 },
+        { x: hole.pin.x, y: hole.pin.y + 40 }
+      ];
+      hole.fairwayWidth = 100;
+    } else if (style === "dogleg_left_par5" || style === "dogleg_left_par4") {
+      hole.fairwayPath = [
+        { x: hole.tee.x, y: hole.tee.y - 20 },
+        { x: w * 0.35, y: groundY - 220 },
+        { x: w * 0.55, y: groundY - 120 },
+        { x: hole.pin.x, y: hole.pin.y + 40 }
+      ];
+      hole.fairwayWidth = 100;
+    }
+
+    hole.green = {
+      x: hole.pin.x - 60,
+      y: hole.pin.y - 40,
+      w: 120,
+      h: 80
+    };
+    hole.greenRect = {
+      x: hole.green.x,
+      y: hole.green.y,
+      w: hole.green.w,
+      h: hole.green.h
+    };
+
+    const bunkers = [];
+    if (style === "straight_par4") {
+      bunkers.push([
+        { x: w * 0.45, y: groundY - 120 },
+        { x: w * 0.48, y: groundY - 150 },
+        { x: w * 0.52, y: groundY - 140 },
+        { x: w * 0.50, y: groundY - 110 }
+      ]);
+      bunkers.push([
+        { x: w * 0.70, y: groundY - 180 },
+        { x: w * 0.74, y: groundY - 210 },
+        { x: w * 0.78, y: groundY - 200 },
+        { x: w * 0.75, y: groundY - 170 }
+      ]);
+    } else if (style === "short_par3") {
+      bunkers.push([
+        { x: w * 0.55, y: groundY - 210 },
+        { x: w * 0.58, y: groundY - 240 },
+        { x: w * 0.62, y: groundY - 230 },
+        { x: w * 0.60, y: groundY - 200 }
+      ]);
+    } else if (style === "dogleg_right_par5" || style === "dogleg_right_par4") {
+      bunkers.push([
+        { x: w * 0.40, y: groundY - 130 },
+        { x: w * 0.44, y: groundY - 160 },
+        { x: w * 0.48, y: groundY - 150 },
+        { x: w * 0.45, y: groundY - 120 }
+      ]);
+      bunkers.push([
+        { x: w * 0.68, y: groundY - 210 },
+        { x: w * 0.72, y: groundY - 240 },
+        { x: w * 0.76, y: groundY - 230 },
+        { x: w * 0.73, y: groundY - 200 }
+      ]);
+    } else if (style === "dogleg_left_par5" || style === "dogleg_left_par4") {
+      bunkers.push([
+        { x: w * 0.40, y: groundY - 210 },
+        { x: w * 0.44, y: groundY - 240 },
+        { x: w * 0.48, y: groundY - 230 },
+        { x: w * 0.45, y: groundY - 200 }
+      ]);
+      bunkers.push([
+        { x: w * 0.68, y: groundY - 130 },
+        { x: w * 0.72, y: groundY - 160 },
+        { x: w * 0.76, y: groundY - 150 },
+        { x: w * 0.73, y: groundY - 120 }
+      ]);
+    } else if (style === "long_par3") {
+      bunkers.push([
+        { x: w * 0.60, y: groundY - 210 },
+        { x: w * 0.64, y: groundY - 240 },
+        { x: w * 0.68, y: groundY - 230 },
+        { x: w * 0.65, y: groundY - 200 }
+      ]);
+    }
+    hole.bunkersPolys = bunkers;
+    hole.bunkersRects = bunkers.map(poly => {
+      let minX = poly[0].x, maxX = poly[0].x;
+      let minY = poly[0].y, maxY = poly[0].y;
+      for (const p of poly) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y);
+        maxY = Math.max(maxY, p.y);
+      }
+      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    });
+
+    let minFX = hole.fairwayPath[0].x;
+    let maxFX = hole.fairwayPath[0].x;
+    let minFY = hole.fairwayPath[0].y;
+    let maxFY = hole.fairwayPath[0].y;
+    for (const p of hole.fairwayPath) {
+      minFX = Math.min(minFX, p.x);
+      maxFX = Math.max(maxFX, p.x);
+      minFY = Math.min(minFY, p.y);
+      maxFY = Math.max(maxFY, p.y);
+    }
+    const pad = hole.fairwayWidth / 2;
+    hole.fairwayRect = {
+      x: minFX - pad,
+      y: minFY - pad,
+      w: (maxFX - minFX) + 2 * pad,
+      h: (maxFY - minFY) + 2 * pad
+    };
+  }
+
+  class Ball {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.inFlight = false;
+    }
+    launch(ballSpeed, angleDeg) {
+      const angleRad = angleDeg * Math.PI / 180;
+      this.vx = ballSpeed * Math.cos(angleRad);
+      this.vy = ballSpeed * Math.sin(angleRad);
+      this.inFlight = true;
+    }
+    update(dt) {
+      if (!this.inFlight) return;
+      this.vy -= GRAVITY * dt;
+      this.x += this.vx * dt * PIXELS_PER_METER;
+      this.y -= this.vy * dt * PIXELS_PER_METER;
+      const groundY = canvas.height - 40;
+      if (this.y > groundY) {
+        this.y = groundY;
+        this.inFlight = false;
+      }
+    }
+  }
+
+  class GameState {
+    constructor(holes) {
+      this.holes = holes;
+      this.currentHoleIndex = 0;
+      this.ball = new Ball(0, 0);
+      this.strokesPerHole = new Array(holes.length).fill(0);
+      this.totalStrokes = 0;
+      this.lastShot = null;
+      this.holeFinished = false;
+      this.message = "Ready.";
+    }
+    get currentHole() {
+      return this.holes[this.currentHoleIndex];
+    }
+    resetBallToTee() {
+      const h = this.currentHole;
+      layoutHoleGeometry(h);
+      this.ball = new Ball(h.tee.x, h.tee.y);
+      this.ball.inFlight = false;
+    }
+    nextHole() {
+      if (this.currentHoleIndex < this.holes.length - 1) {
+        this.currentHoleIndex++;
+        this.holeFinished = false;
+        this.resetBallToTee();
+        this.message = "New hole.";
+      } else {
+        this.message = "Round finished.";
+      }
+    }
+    registerShot(shotData) {
+      this.lastShot = shotData;
+      this.strokesPerHole[this.currentHoleIndex]++;
+      this.totalStrokes++;
+    }
+    autoPutt() {
+      const h = this.currentHole;
+      const dx = (this.ball.x - h.pin.x) / PIXELS_PER_METER;
+      const dy = (this.ball.y - h.pin.y) / PIXELS_PER_METER;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      let putts;
+      if (dist < 1.5) putts = 1;
+      else if (dist < 5) putts = 2;
+      else if (dist < 15) putts = 3;
+      else putts = 4;
+      this.strokesPerHole[this.currentHoleIndex] += putts;
+      this.totalStrokes += putts;
+      this.holeFinished = true;
+      this.message = `Hole complete. Auto-putt: ${putts} putts.`;
+    }
+  }
+
+  const game = new GameState(holes);
+  game.resetBallToTee();
+
+  // ==========================
+  // Camera & swing recording
+  // ==========================
+  const video = document.getElementById("cameraPreview");
+  const btnStartCam = document.getElementById("btnStartCam");
+  const btnRecordSwing = document.getElementById("btnRecordSwing");
+  const cameraStatus = document.getElementById("cameraStatus");
+
+  let mediaStream = null;
+  let mediaRecorder = null;
+  let recordedChunks = [];
+  let lastSwingDuration = 0;
+
+  async function startCamera() {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false
+      });
+      video.srcObject = mediaStream;
+      cameraStatus.textContent = "Camera running.";
+    } catch (err) {
+      console.error(err);
+      cameraStatus.textContent = "Camera error: " + err.message;
+    }
+  }
+
+  function recordSwing() {
+    if (!mediaStream) {
+      cameraStatus.textContent = "Start camera first.";
+      return;
+    }
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      cameraStatus.textContent = "Already recording.";
+      return;
+    }
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(mediaStream, { mimeType: "video/webm;codecs=vp9" });
+    const startTime = performance.now();
+    mediaRecorder.ondataavailable = e => {
+      if (e.data.size > 0) recordedChunks.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+      const endTime = performance.now();
+      lastSwingDuration = (endTime - startTime) / 1000;
+      cameraStatus.textContent = `Swing recorded (${lastSwingDuration.toFixed(2)} s). Using it to estimate shot.`;
+      const blob = new Blob(recordedChunks, { type: "video/webm" });
+      console.log("Recorded swing blob size:", blob.size);
+      updateShotFromCameraEstimate();
+    };
+    mediaRecorder.start();
+    cameraStatus.textContent = "Recording swing... (auto-stop in 1.2s)";
+    setTimeout(() => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+      }
+    }, 1200);
+  }
+
+  function updateShotFromCameraEstimate() {
+    const base = 45;
+    const factor = Math.min(1.4, Math.max(0.6, 1.2 - (lastSwingDuration - 0.8)));
+    const estimatedClubSpeed = base * factor;
+    const clubSlider = document.getElementById("clubSpeed");
+    clubSlider.value = estimatedClubSpeed.toFixed(1);
+    updateShotPanelValues();
+  }
+
+  btnStartCam.addEventListener("click", startCamera);
+  btnRecordSwing.addEventListener("click", recordSwing);
+
+  // ==========================
+  // Shot panel & controls
+  // ==========================
+  const clubSpeedInput = document.getElementById("clubSpeed");
+  const launchAngleInput = document.getElementById("launchAngle");
+  const swingSpeedInput = document.getElementById("swingSpeed");
+  const clubSpeedVal = document.getElementById("clubSpeedVal");
+  const launchAngleVal = document.getElementById("launchAngleVal");
+  const swingSpeedVal = document.getElementById("swingSpeedVal");
+  const useCameraCheckbox = document.getElementById("useCamera");
+  const btnHitShot = document.getElementById("btnHitShot");
+  const btnNextHole = document.getElementById("btnNextHole");
+
+  const messageEl = document.getElementById("message");
+  const holeScoreEl = document.getElementById("holeScore");
+  const totalScoreEl = document.getElementById("totalScore");
+  const lastShotInfoEl = document.getElementById("lastShotInfo");
+  const headerHoleEl = document.getElementById("headerHole");
+
+  function updateShotPanelValues() {
+    clubSpeedVal.textContent = parseFloat(clubSpeedInput.value).toFixed(1);
+    launchAngleVal.textContent = parseFloat(launchAngleInput.value).toFixed(1);
+    swingSpeedVal.textContent = parseFloat(swingSpeedInput.value).toFixed(1);
+  }
+  clubSpeedInput.addEventListener("input", updateShotPanelValues);
+  launchAngleInput.addEventListener("input", updateShotPanelValues);
+  swingSpeedInput.addEventListener("input", updateShotPanelValues);
+  updateShotPanelValues();
+
+  function computeShotFromPanel() {
+    const clubSpeed = parseFloat(clubSpeedInput.value);
+    const swingSpeed = parseFloat(swingSpeedInput.value);
+    const launchAngle = parseFloat(launchAngleInput.value);
+    const ballSpeed = clubSpeed * 1.45;
+    const angleRad = launchAngle * Math.PI / 180;
+    const carry = (ballSpeed * ballSpeed * Math.sin(2 * angleRad)) / GRAVITY;
+    return { clubSpeed, swingSpeed, ballSpeed, launchAngle, carry };
+  }
+
+  function hitShot() {
+    if (game.holeFinished || game.ball.inFlight) return;
+
+    let shot;
+    if (useCameraCheckbox.checked && lastSwingDuration > 0) {
+      shot = computeShotFromPanel();
+      messageEl.textContent = "Shot using camera-estimated club speed.";
+    } else if (useCameraCheckbox.checked && lastSwingDuration === 0) {
+      messageEl.textContent = "No swing recorded yet. Using panel values.";
+      shot = computeShotFromPanel();
+    } else {
+      shot = computeShotFromPanel();
+      messageEl.textContent = "Shot using panel values.";
+    }
+
+    game.registerShot(shot);
+    game.ball.launch(shot.ballSpeed, shot.launchAngle);
+    game.message = "Ball in flight...";
+    updateUI();
+  }
+
+  function nextHole() {
+    if (!game.holeFinished) {
+      messageEl.textContent = "Finish the hole first.";
+      return;
+    }
+    game.nextHole();
+    updateUI();
+  }
+
+  btnHitShot.addEventListener("click", hitShot);
+  btnNextHole.addEventListener("click", nextHole);
+
+  // ==========================
+  // Collision / zones
+  // ==========================
+  function pointInRect(x, y, r) {
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  }
+
+  function checkLandingZone() {
+    const h = game.currentHole;
+    const b = game.ball;
+
+    if (pointInRect(b.x, b.y, h.greenRect)) {
+      game.message = "Ball on green. Auto-putting...";
+      game.autoPutt();
+      updateUI();
+      return;
+    }
+    for (const br of h.bunkersRects) {
+      if (pointInRect(b.x, b.y, br)) {
+        game.message = "Ball in bunker. Next shot from here.";
+        updateUI();
+        return;
+      }
+    }
+    if (pointInRect(b.x, b.y, h.fairwayRect)) {
+      game.message = "Ball on fairway. Next shot from here.";
+    } else {
+      game.message = "Ball in rough. Next shot from here.";
+    }
+    updateUI();
+  }
+
+  // ==========================
+  // Rendering
+  // ==========================
+  function drawHole() {
+    const h = game.currentHole;
+    layoutHoleGeometry(h);
+
+    const w = canvas.width;
+    const ch = canvas.height;
+    const groundY = ch - 40;
+
+    ctx.fillStyle = "#7ec8ff";
+    ctx.fillRect(0, 0, w, ch);
+
+    ctx.fillStyle = "#3d7f3d";
+    ctx.fillRect(0, groundY - 260, w, 260);
+
+    ctx.strokeStyle = "#5cbf60";
+    ctx.lineWidth = h.fairwayWidth;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(h.fairwayPath[0].x, h.fairwayPath[0].y);
+    for (let i = 1; i < h.fairwayPath.length; i++) {
+      const p = h.fairwayPath[i];
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = "#2e8b57";
+    ctx.beginPath();
+    ctx.ellipse(
+      h.green.x + h.green.w / 2,
+      h.green.y + h.green.h / 2,
+      h.green.w / 2,
+      h.green.h / 2,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    ctx.fillStyle = "#e8d3a2";
+    h.bunkersPolys.forEach(poly => {
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    ctx.fillStyle = "#004400";
+    ctx.fillRect(0, groundY, w, 40);
+
+    ctx.fillStyle = "#0066ff";
+    ctx.fillRect(h.tee.x - 10, h.tee.y - 5, 20, 10);
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(h.pin.x, h.pin.y);
+    ctx.lineTo(h.pin.x, h.pin.y - 60);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ff0000";
+    ctx.beginPath();
+    ctx.moveTo(h.pin.x, h.pin.y - 60);
+    ctx.lineTo(h.pin.x + 30, h.pin.y - 50);
+    ctx.lineTo(h.pin.x, h.pin.y - 40);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawBall() {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(game.ball.x, game.ball.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function updateUI() {
+    const h = game.currentHole;
+    headerHoleEl.textContent = `Hole ${h.index} • Par ${h.par} • ${h.yards} yds`;
+    messageEl.textContent = game.message;
+    holeScoreEl.textContent = `Hole strokes: ${game.strokesPerHole[game.currentHoleIndex]}`;
+    totalScoreEl.textContent = `Total strokes: ${game.totalStrokes}`;
+    if (game.lastShot) {
+      const s = game.lastShot;
+      lastShotInfoEl.textContent =
+        `Last shot: club ${s.clubSpeed.toFixed(1)} m/s, ball ${(s.ballSpeed || (s.clubSpeed * 1.45)).toFixed(1)} m/s, ` +
+        `angle ${s.launchAngle.toFixed(1)}°, carry ${s.carry.toFixed(1)} m`;
+    } else {
+      lastShotInfoEl.textContent = "Last shot: –";
+    }
+  }
+
+  // ==========================
+  // Main loop
+  // ==========================
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    if (game.ball.inFlight) {
+      game.ball.update(dt);
+      if (!game.ball.inFlight) {
+        checkLandingZone();
+      }
+    }
+
+    drawHole();
+    drawBall();
+
+    requestAnimationFrame(loop);
+  }
+  updateUI();
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>
